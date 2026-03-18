@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Metro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+
+  :root {
+    --bg: #0a0a0b;
+    --surface: #141416;
+    --surface-2: #1c1c20;
+    --border: #2a2a30;
+    --text: #e8e6e3;
+    --text-dim: #6b6a6a;
+    --accent: #ff5722;
+    --accent-glow: rgba(255, 87, 34, 0.35);
+    --beat: #2a2a30;
+    --beat-active: #ff5722;
+    --beat-one: #ff9100;
+    --ghost: #3a3a42;
+    --ghost-text: #555;
+    --down-color: #ff5722;
+    --up-color: #4fc3f7;
+    --mono: 'DM Mono', monospace;
+    --sans: 'Instrument Sans', sans-serif;
+  }
+
+  html { font-size: 16px; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    opacity: 0.03;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  body::after {
+    content: '';
+    position: fixed;
+    width: 600px; height: 600px;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, var(--accent-glow) 0%, transparent 70%);
+    opacity: 0;
+    transition: opacity 0.6s ease;
+    pointer-events: none;
+    z-index: 0;
+  }
+  body.playing::after { opacity: 1; }
+
+  .app {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 580px;
+    padding: 2rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+  }
+
+  /* ── Header ── */
+  .header {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+  .header h1 {
+    font-family: var(--mono);
+    font-weight: 300;
+    font-size: 0.8rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .header .dot {
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+    display: inline-block;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  body.playing .header .dot { opacity: 1; }
+
+  /* ── BPM Display ── */
+  .bpm-display {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1.25rem;
+  }
+  .bpm-value-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .bpm-input {
+    font-family: var(--mono);
+    font-weight: 300;
+    font-size: 5.5rem;
+    line-height: 1;
+    color: var(--text);
+    background: none;
+    border: none;
+    outline: none;
+    text-align: center;
+    width: 4ch;
+    caret-color: var(--accent);
+    -moz-appearance: textfield;
+  }
+  .bpm-input::-webkit-inner-spin-button,
+  .bpm-input::-webkit-outer-spin-button { -webkit-appearance: none; }
+  .bpm-label {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-top: 0.35rem;
+  }
+  .bpm-btn {
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-dim);
+    font-size: 1.25rem;
+    font-family: var(--mono);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: all 0.15s ease;
+    user-select: none;
+    flex-shrink: 0;
+  }
+  .bpm-btn:hover { border-color: var(--accent); color: var(--text); background: var(--surface-2); }
+  .bpm-btn:active { transform: scale(0.92); }
+
+  /* ── Slider ── */
+  .slider-wrap { width: 100%; padding: 0 0.25rem; }
+  .slider-track {
+    position: relative;
+    width: 100%; height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+  }
+  .slider-fill {
+    position: absolute;
+    left: 0; top: 0;
+    height: 100%;
+    background: var(--accent);
+    border-radius: 2px;
+    transition: width 0.05s linear;
+  }
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%; height: 3px;
+    background: transparent;
+    position: absolute;
+    top: 0; left: 0;
+    margin: 0;
+    cursor: pointer;
+    z-index: 2;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: var(--text);
+    border: none;
+    box-shadow: 0 0 10px rgba(0,0,0,0.5);
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+  input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); background: var(--accent); }
+  input[type="range"]::-moz-range-thumb {
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: var(--text);
+    border: none;
+    box-shadow: 0 0 10px rgba(0,0,0,0.5);
+  }
+  .slider-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 0.6rem;
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+  }
+
+  /* ── Beats Section ── */
+  .beats-section { display: flex; flex-direction: column; gap: 1.25rem; }
+  .beats-header { display: flex; align-items: center; justify-content: space-between; }
+  .beats-label {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .beats-control { display: flex; align-items: center; gap: 0.5rem; }
+  .beats-num {
+    font-family: var(--mono);
+    font-size: 1rem;
+    font-weight: 400;
+    color: var(--text);
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    width: 3ch;
+    text-align: center;
+    padding: 0.25rem 0.35rem;
+    outline: none;
+    caret-color: var(--accent);
+    -moz-appearance: textfield;
+  }
+  .beats-num::-webkit-inner-spin-button,
+  .beats-num::-webkit-outer-spin-button { -webkit-appearance: none; }
+  .beats-num:focus { border-color: var(--accent); }
+  .beat-adj {
+    width: 28px; height: 28px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-dim);
+    font-family: var(--mono);
+    font-size: 0.9rem;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: all 0.15s ease;
+  }
+  .beat-adj:hover { border-color: var(--accent); color: var(--text); }
+
+  /* ── Strumming Pattern ── */
+  .pattern-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .pattern-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .pattern-label {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .pattern-input-wrap {
+    position: relative;
+  }
+  .pattern-input {
+    width: 100%;
+    font-family: var(--mono);
+    font-size: 1.1rem;
+    font-weight: 400;
+    letter-spacing: 0.15em;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.7rem 1rem;
+    outline: none;
+    caret-color: var(--accent);
+    transition: border-color 0.15s;
+  }
+  .pattern-input:focus { border-color: var(--accent); }
+  .pattern-input::placeholder { color: var(--text-dim); opacity: 0.5; letter-spacing: 0.1em; }
+  .pattern-hint {
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    color: var(--text-dim);
+    opacity: 0.6;
+    letter-spacing: 0.05em;
+  }
+
+  /* ── Strum Timeline ── */
+  .strum-timeline {
+    display: flex;
+    gap: 2px;
+    justify-content: center;
+    flex-wrap: wrap;
+    padding: 0.5rem 0;
+  }
+
+  .strum-beat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    position: relative;
+  }
+
+  .strum-beat-num {
+    font-family: var(--mono);
+    font-size: 0.5rem;
+    color: var(--text-dim);
+    margin-bottom: 2px;
+    opacity: 0.5;
+  }
+
+  .strum-group {
+    display: flex;
+    gap: 1px;
+  }
+
+  .strum-cell {
+    width: 32px;
+    height: 52px;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    transition: all 0.1s ease;
+    position: relative;
+  }
+
+  .strum-cell .arrow {
+    font-size: 1.1rem;
+    line-height: 1;
+    transition: all 0.1s ease;
+  }
+  .strum-cell .strum-type {
+    font-family: var(--mono);
+    font-size: 0.5rem;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    transition: all 0.1s ease;
+  }
+
+  .strum-cell.down .arrow { color: var(--down-color); }
+  .strum-cell.down .strum-type { color: var(--down-color); }
+  .strum-cell.up .arrow { color: var(--up-color); }
+  .strum-cell.up .strum-type { color: var(--up-color); }
+
+  .strum-cell.ghost {
+    border-style: dashed;
+    border-color: var(--ghost);
+  }
+  .strum-cell.ghost .arrow { color: var(--ghost-text); }
+  .strum-cell.ghost .strum-type { color: var(--ghost-text); }
+
+  /* Active highlight */
+  .strum-cell.active.down {
+    background: rgba(255, 87, 34, 0.15);
+    border-color: var(--down-color);
+    box-shadow: 0 0 14px rgba(255, 87, 34, 0.3);
+    transform: scale(1.08);
+  }
+  .strum-cell.active.up {
+    background: rgba(79, 195, 247, 0.15);
+    border-color: var(--up-color);
+    box-shadow: 0 0 14px rgba(79, 195, 247, 0.3);
+    transform: scale(1.08);
+  }
+  .strum-cell.active.ghost {
+    background: rgba(255,255,255,0.03);
+    border-color: var(--ghost-text);
+    transform: scale(1.04);
+    box-shadow: none;
+  }
+
+  /* Beat separator */
+  .strum-sep {
+    width: 6px;
+    flex-shrink: 0;
+  }
+
+  /* ── Pendulum ── */
+  .pendulum-wrap { display: flex; justify-content: center; height: 48px; overflow: hidden; }
+  .pendulum {
+    width: 2px; height: 48px;
+    background: var(--text-dim);
+    transform-origin: top center;
+    border-radius: 1px;
+    position: relative;
+    opacity: 0.3;
+    transition: opacity 0.3s;
+  }
+  body.playing .pendulum { opacity: 1; }
+  .pendulum::after {
+    content: '';
+    position: absolute;
+    bottom: -4px; left: 50%;
+    transform: translateX(-50%);
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  /* ── Play Button ── */
+  .play-wrap { display: flex; justify-content: center; }
+  .play-btn {
+    width: 64px; height: 64px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    background: var(--surface);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: all 0.2s ease;
+  }
+  .play-btn:hover { border-color: var(--accent); background: var(--surface-2); }
+  .play-btn:active { transform: scale(0.93); }
+  .play-btn svg { width: 22px; height: 22px; fill: var(--text); transition: fill 0.15s; }
+  body.playing .play-btn { border-color: var(--accent); }
+  body.playing .play-btn svg { fill: var(--accent); }
+  .play-icon-stop { display: none; }
+  body.playing .play-icon-play { display: none; }
+  body.playing .play-icon-stop { display: block; }
+
+  /* ── Keyboard hint ── */
+  .hint {
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    opacity: 0.5;
+  }
+  .hint kbd {
+    display: inline-block;
+    padding: 0.1em 0.4em;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    font-family: inherit;
+    font-size: inherit;
+    margin: 0 0.1em;
+  }
+
+  @media (max-width: 420px) {
+    .bpm-input { font-size: 3.8rem; }
+    .strum-cell { width: 26px; height: 44px; }
+    .strum-cell .arrow { font-size: 0.9rem; }
+    .strum-cell .strum-type { font-size: 0.45rem; }
+    .app { padding: 1.5rem 1rem; gap: 1.5rem; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <h1>metro</h1>
+    <span class="dot"></span>
+  </div>
+
+  <!-- BPM -->
+  <div>
+    <div class="bpm-display">
+      <button class="bpm-btn" id="bpmDec" aria-label="Decrease BPM">&minus;</button>
+      <div class="bpm-value-wrap">
+        <input type="number" class="bpm-input" id="bpmInput" value="120" min="20" max="300" step="1">
+        <span class="bpm-label">bpm</span>
+      </div>
+      <button class="bpm-btn" id="bpmInc" aria-label="Increase BPM">&plus;</button>
+    </div>
+    <div class="slider-wrap">
+      <div class="slider-track">
+        <div class="slider-fill" id="sliderFill"></div>
+        <input type="range" id="bpmSlider" min="20" max="300" value="120">
+      </div>
+      <div class="slider-labels"><span>20</span><span>300</span></div>
+    </div>
+  </div>
+
+  <!-- Beats -->
+  <div class="beats-section">
+    <div class="beats-header">
+      <span class="beats-label">beats / measure</span>
+      <div class="beats-control">
+        <button class="beat-adj" id="beatDec">&minus;</button>
+        <input type="number" class="beats-num" id="beatsInput" value="4" min="1" max="32">
+        <button class="beat-adj" id="beatInc">&plus;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Strumming Pattern -->
+  <div class="pattern-section">
+    <div class="pattern-header">
+      <span class="pattern-label">strumming pattern</span>
+    </div>
+    <div class="pattern-input-wrap">
+      <input type="text" class="pattern-input" id="patternInput" value="D D UU DD DU" placeholder="D D UU DD DU" spellcheck="false" autocomplete="off">
+    </div>
+    <div class="pattern-hint">
+      <strong>D</strong> down &nbsp; <strong>U</strong> up &nbsp; <strong>x</strong> ghost &nbsp; space = beat boundary &nbsp; e.g. <strong>D xU DU xU</strong>
+    </div>
+  </div>
+
+  <!-- Strum Timeline -->
+  <div class="strum-timeline" id="strumTimeline"></div>
+
+  <!-- Pendulum -->
+  <div class="pendulum-wrap">
+    <div class="pendulum" id="pendulum"></div>
+  </div>
+
+  <!-- Play -->
+  <div class="play-wrap">
+    <button class="play-btn" id="playBtn" aria-label="Play / Stop">
+      <svg class="play-icon-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      <svg class="play-icon-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+    </button>
+  </div>
+
+  <div class="hint"><kbd>Space</kbd> play / stop &nbsp; <kbd>&uarr;</kbd><kbd>&darr;</kbd> bpm</div>
+</div>
+
+<script>
+(() => {
+  // ── State ──
+  let bpm = 120;
+  let beats = 4;
+  let playing = false;
+  let currentStep = 0; // index into flat strum steps
+  let nextNoteTime = 0;
+  let timerID = null;
+
+  // Parsed pattern: flat array of { type: 'D'|'U'|'x', beatIndex, subIndex, subsInBeat }
+  let strumSteps = [];
+
+  // ── Audio ──
+  let audioCtx = null;
+
+  function initAudio() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function playClick(time, step) {
+    if (step.type === 'x') {
+      // ghost: very quiet tick
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.frequency.value = 400;
+      gain.gain.setValueAtTime(0.05, time);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.03);
+      osc.start(time);
+      osc.stop(time + 0.03);
+      return;
+    }
+
+    const isDown = step.type === 'D';
+    const accent = step.beatIndex === 0 && step.subIndex === 0;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    // Down = lower thump, Up = higher tick
+    osc.frequency.value = isDown ? (accent ? 1000 : 700) : 900;
+    const vol = accent ? 0.7 : (isDown ? 0.45 : 0.35);
+    gain.gain.setValueAtTime(vol, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.06);
+    osc.start(time);
+    osc.stop(time + 0.06);
+  }
+
+  // ── Scheduler ──
+  const scheduleAheadTime = 0.1;
+  const lookahead = 25;
+
+  function getStepDuration(step) {
+    // Each beat = 60/bpm seconds, subdivided by subsInBeat
+    return (60.0 / bpm) / step.subsInBeat;
+  }
+
+  function scheduler() {
+    while (nextNoteTime < audioCtx.currentTime + scheduleAheadTime) {
+      if (strumSteps.length === 0) break;
+      const step = strumSteps[currentStep];
+      playClick(nextNoteTime, step);
+      scheduleVisual(currentStep, nextNoteTime - audioCtx.currentTime);
+      nextNoteTime += getStepDuration(step);
+      currentStep = (currentStep + 1) % strumSteps.length;
+    }
+    timerID = setTimeout(scheduler, lookahead);
+  }
+
+  function scheduleVisual(stepIdx, delay) {
+    const ms = Math.max(0, delay * 1000);
+    setTimeout(() => {
+      highlightStep(stepIdx);
+      if (strumSteps[stepIdx]) animatePendulum(strumSteps[stepIdx].beatIndex);
+    }, ms);
+  }
+
+  // ── DOM refs ──
+  const bpmInput     = document.getElementById('bpmInput');
+  const bpmSlider    = document.getElementById('bpmSlider');
+  const sliderFill   = document.getElementById('sliderFill');
+  const bpmDec       = document.getElementById('bpmDec');
+  const bpmInc       = document.getElementById('bpmInc');
+  const beatsInput   = document.getElementById('beatsInput');
+  const beatDec      = document.getElementById('beatDec');
+  const beatInc      = document.getElementById('beatInc');
+  const patternInput = document.getElementById('patternInput');
+  const timeline     = document.getElementById('strumTimeline');
+  const playBtn      = document.getElementById('playBtn');
+  const pendulum     = document.getElementById('pendulum');
+
+  // ── BPM ──
+  function setBpm(v) {
+    bpm = Math.min(300, Math.max(20, Math.round(v)));
+    bpmInput.value = bpm;
+    bpmSlider.value = bpm;
+    updateSliderFill();
+  }
+  function updateSliderFill() {
+    sliderFill.style.width = ((bpm - 20) / 280) * 100 + '%';
+  }
+  bpmSlider.addEventListener('input', () => setBpm(+bpmSlider.value));
+  bpmInput.addEventListener('change', () => setBpm(+bpmInput.value));
+  bpmInput.addEventListener('focus', () => bpmInput.select());
+  bpmDec.addEventListener('click', () => setBpm(bpm - 1));
+  bpmInc.addEventListener('click', () => setBpm(bpm + 1));
+
+  let holdTimer;
+  function startHold(fn) {
+    fn();
+    let delay = 200;
+    const tick = () => { fn(); delay = Math.max(40, delay * 0.85); holdTimer = setTimeout(tick, delay); };
+    holdTimer = setTimeout(tick, 400);
+  }
+  function stopHold() { clearTimeout(holdTimer); }
+  bpmDec.addEventListener('mousedown', () => startHold(() => setBpm(bpm - 1)));
+  bpmInc.addEventListener('mousedown', () => startHold(() => setBpm(bpm + 1)));
+  document.addEventListener('mouseup', stopHold);
+
+  // ── Beats ──
+  function setBeats(v) {
+    beats = Math.min(32, Math.max(1, Math.round(v)));
+    beatsInput.value = beats;
+    // Rebuild pattern from current text, padding/trimming to match beat count
+    syncPatternToBeats();
+  }
+  beatsInput.addEventListener('change', () => setBeats(+beatsInput.value));
+  beatsInput.addEventListener('focus', () => beatsInput.select());
+  beatDec.addEventListener('click', () => setBeats(beats - 1));
+  beatInc.addEventListener('click', () => setBeats(beats + 1));
+
+  // ── Pattern Parsing ──
+  // Input format: space-separated groups. Each group is one beat.
+  // D = down strike, U = up strike, x = ghost/miss
+  // e.g. "D D UU DD DU" = 5 beats
+  // "D xU DU xU" = 4 beats
+
+  function parsePattern(text) {
+    const groups = text.trim().split(/\s+/).filter(g => g.length > 0);
+    const steps = [];
+    groups.forEach((group, beatIdx) => {
+      const subs = group.split('');
+      subs.forEach((ch, subIdx) => {
+        const t = ch.toUpperCase();
+        let type;
+        if (t === 'D') type = 'D';
+        else if (t === 'U') type = 'U';
+        else type = 'x'; // anything else is ghost
+        steps.push({ type, beatIndex: beatIdx, subIndex: subIdx, subsInBeat: subs.length });
+      });
+    });
+    return { steps, beatCount: groups.length };
+  }
+
+  function syncPatternToBeats() {
+    const groups = patternInput.value.trim().split(/\s+/).filter(g => g.length > 0);
+    // Pad or trim to match beat count
+    while (groups.length < beats) groups.push('D');
+    if (groups.length > beats) groups.length = beats;
+    patternInput.value = groups.join(' ');
+    applyPattern();
+  }
+
+  function applyPattern() {
+    const { steps, beatCount } = parsePattern(patternInput.value);
+    strumSteps = steps;
+    if (beatCount > 0 && beatCount !== beats) {
+      beats = Math.min(32, beatCount);
+      beatsInput.value = beats;
+    }
+    if (currentStep >= strumSteps.length) currentStep = 0;
+    buildTimeline();
+  }
+
+  patternInput.addEventListener('input', () => applyPattern());
+
+  // ── Build Timeline Visual ──
+  function buildTimeline() {
+    timeline.innerHTML = '';
+    let prevBeat = -1;
+
+    strumSteps.forEach((step, i) => {
+      // Add separator between beats
+      if (step.beatIndex !== prevBeat && prevBeat !== -1) {
+        const sep = document.createElement('div');
+        sep.className = 'strum-sep';
+        timeline.appendChild(sep);
+      }
+
+      // If first sub of a new beat, wrap in a beat container
+      if (step.beatIndex !== prevBeat) {
+        const beatWrap = document.createElement('div');
+        beatWrap.className = 'strum-beat';
+
+        const num = document.createElement('div');
+        num.className = 'strum-beat-num';
+        num.textContent = step.beatIndex + 1;
+        beatWrap.appendChild(num);
+
+        const group = document.createElement('div');
+        group.className = 'strum-group';
+        group.dataset.beat = step.beatIndex;
+        beatWrap.appendChild(group);
+        timeline.appendChild(beatWrap);
+      }
+
+      prevBeat = step.beatIndex;
+
+      // Find the current beat's group container
+      const groups = timeline.querySelectorAll(`.strum-group[data-beat="${step.beatIndex}"]`);
+      const group = groups[groups.length - 1];
+
+      const cell = document.createElement('div');
+      cell.className = 'strum-cell';
+      cell.dataset.stepIndex = i;
+
+      if (step.type === 'D') {
+        cell.classList.add('down');
+        cell.innerHTML = '<span class="arrow">↓</span><span class="strum-type">D</span>';
+      } else if (step.type === 'U') {
+        cell.classList.add('up');
+        cell.innerHTML = '<span class="arrow">↑</span><span class="strum-type">U</span>';
+      } else {
+        cell.classList.add('ghost');
+        cell.innerHTML = '<span class="arrow">·</span><span class="strum-type">x</span>';
+      }
+
+      group.appendChild(cell);
+    });
+  }
+
+  // ── Visual highlight ──
+  function highlightStep(idx) {
+    const cells = timeline.querySelectorAll('.strum-cell');
+    cells.forEach(c => c.classList.remove('active'));
+    const target = timeline.querySelector(`.strum-cell[data-step-index="${idx}"]`);
+    if (target) target.classList.add('active');
+  }
+
+  function animatePendulum(beat) {
+    const dir = beat % 2 === 0 ? 1 : -1;
+    const angle = 25 * dir;
+    pendulum.style.transition = 'none';
+    pendulum.style.transform = `rotate(${angle}deg)`;
+    requestAnimationFrame(() => {
+      pendulum.style.transition = `transform ${60 / bpm}s cubic-bezier(0.4, 0, 0.2, 1)`;
+      pendulum.style.transform = `rotate(${-angle * 0.3}deg)`;
+    });
+  }
+
+  // ── Play / Stop ──
+  function togglePlay() {
+    initAudio();
+    if (playing) {
+      clearTimeout(timerID);
+      playing = false;
+      document.body.classList.remove('playing');
+      timeline.querySelectorAll('.strum-cell').forEach(c => c.classList.remove('active'));
+      pendulum.style.transform = 'rotate(0)';
+    } else {
+      if (strumSteps.length === 0) return;
+      playing = true;
+      currentStep = 0;
+      nextNoteTime = audioCtx.currentTime;
+      document.body.classList.add('playing');
+      scheduler();
+    }
+  }
+
+  playBtn.addEventListener('click', togglePlay);
+
+  // ── Keyboard ──
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    if (e.code === 'ArrowUp') { e.preventDefault(); setBpm(bpm + 1); }
+    if (e.code === 'ArrowDown') { e.preventDefault(); setBpm(bpm - 1); }
+  });
+
+  // ── Init ──
+  updateSliderFill();
+  applyPattern();
+})();
+</script>
+</body>
+</html>
